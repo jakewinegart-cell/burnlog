@@ -6,10 +6,10 @@
 <meta name="theme-color" content="#0b0d12">
 <meta name="description" content="BurnLog — log workouts, estimate calories with 2024 Compendium MET values, and chart your progress.">
 <title>BurnLog</title>
-<link rel="manifest" href="manifest.webmanifest?v=fit1">
-<link rel="icon" href="icons/icon.svg?v=fit1" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png?v=fit1">
-<link rel="stylesheet" href="css/app.css?v=fit1">
+<link rel="manifest" href="manifest.webmanifest?v=fit3">
+<link rel="icon" href="icons/icon.svg?v=fit3" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png?v=fit3">
+<link rel="stylesheet" href="css/app.css?v=fit3">
 </head>
 <body>
 <div id="app">
@@ -47,7 +47,15 @@
           <input id="quick-input" type="text" enterkeyhint="go" placeholder="e.g. ran 3.2 miles in 28 min" aria-label="Describe your workout">
           <button class="btn primary" type="submit" id="quick-go">Add</button>
         </form>
+        <div class="quick-photo" id="quick-photo">
+          <button type="button" class="btn photo-btn" id="photo-camera-btn">Take photo</button>
+          <button type="button" class="btn photo-btn" id="photo-upload-btn">Upload photo</button>
+          <input id="photo-camera" type="file" accept="image/*" capture="environment" hidden>
+          <input id="photo-upload" type="file" accept="image/*" hidden>
+        </div>
+        <p class="quick-photo-help muted small">Photo of a treadmill or Peloton summary — BurnLog reads it on this device.</p>
         <div class="quick-examples" id="quick-examples"></div>
+        <div id="photo-panel" class="photo-panel" hidden aria-live="polite"></div>
         <div id="quick-results" class="quick-results" aria-live="polite"></div>
       </div>
 
@@ -55,7 +63,7 @@
       <ul class="entry-list" id="today-list"></ul>
       <div class="empty" id="today-empty">
         <p>Nothing logged for this day.</p>
-        <p class="muted">Type what you did above, or tap <b>Log</b> below.</p>
+        <p class="muted">Type what you did above, add a summary photo, or tap <b>Log</b> below.</p>
       </div>
     </section>
 
@@ -201,7 +209,8 @@
         <p class="small">MET values come from the <b>2024 Adult Compendium of Physical Activities</b> (Herrmann et al., 2024; pacompendium.com) — <span id="db-count"></span> activities plus quick presets that point at Compendium codes.</p>
         <p class="small">Calories are estimates. Rep-based moves convert reps to time using a seconds-per-rep you can adjust. Runs, walks, rides and swims pick the Compendium MET that matches your speed.</p>
         <p class="small muted">Smart (AI) parsing: <span id="ai-status">not connected — rule-based parser in use</span>.</p>
-        <p class="small muted">BurnLog fit1 · first draft</p>
+        <p class="small muted">Photo summaries are read on this device with Tesseract OCR. No photo is uploaded to a server.</p>
+        <p class="small muted">BurnLog fit3 · photo summaries</p>
       </div>
     </section>
   </main>
@@ -259,13 +268,15 @@
 
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="vendor/chart.umd.min.js?v=fit1"></script>
-<script src="js/db.js?v=fit1"></script>
-<script src="js/calc.js?v=fit1"></script>
-<script src="js/parser.js?v=fit1"></script>
-<script src="js/store.js?v=fit1"></script>
-<script src="js/sample.js?v=fit1"></script>
-<script src="js/charts.js?v=fit1"></script>
-<script src="js/app.js?v=fit1"></script>
+<script src="vendor/chart.umd.min.js?v=fit3"></script>
+<script src="js/db.js?v=fit3"></script>
+<script src="js/calc.js?v=fit3"></script>
+<script src="js/parser.js?v=fit3"></script>
+<script src="js/summary.js?v=fit3"></script>
+<script src="js/ocr.js?v=fit3"></script>
+<script src="js/store.js?v=fit3"></script>
+<script src="js/sample.js?v=fit3"></script>
+<script src="js/charts.js?v=fit3"></script>
+<script src="js/app.js?v=fit3"></script>
 </body>
 </html>

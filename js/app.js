@@ -1,7 +1,7 @@
 /* BurnLog — app controller (vanilla JS, no build step) */
 (function () {
   'use strict';
-  const C = window.BLCalc, P = window.BLParser, S = window.BLStore, CH = window.BLCharts;
+  const C = window.BLCalc, P = window.BLParser, S = window.BLStore, CH = window.BLCharts, SUM = window.BLSummary, OCR = window.BLOCR;
   const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ymd = CH.ymd, parseYmd = CH.parseYmd;
@@ -119,7 +119,7 @@
   function entryHtml(e) {
     return `<li class="entry" data-id="${e.id}">
       <div class="e-ico">${iconFor(e)}</div>
-      <div><div class="e-name">${esc(e.name)} ${e.estimate ? '<span class="badge est">EST</span>' : ''} ${e.source === 'sample' ? '<span class="badge sample">SAMPLE</span>' : ''}</div>
+      <div><div class="e-name">${esc(e.name)} ${e.estimate ? '<span class="badge est">EST</span>' : ''} ${e.source === 'sample' ? '<span class="badge sample">SAMPLE</span>' : ''} ${e.source === 'photo' ? '<span class="badge photo">PHOTO</span>' : ''}</div>
         <div class="e-detail">${esc(entryDetail(e))}${e.note ? ' · ' + esc(e.note) : ''}</div></div>
       <div class="e-right"><div class="e-kcal">${fmtKcal(e.kcal)} <small>kcal</small></div>
         <div class="e-acts"><button data-act="edit" aria-label="Edit">Edit</button><button data-act="del" aria-label="Delete">✕</button></div></div></li>`;
@@ -189,6 +189,194 @@
     if (act === 'browse') { openPicker(ex => { quick[i] = decorate(P.rebuildWith(q.item, ex.id, { distUnit: st().distUnit })); renderQuick(); }, q.item.text); return; }
     if (act === 'add') { await S.addEntry(q.entry); q.added = true; toast('Added ' + q.ex.name + ' · ' + fmtKcal(q.entry.kcal) + ' kcal'); renderQuick(); refresh(); return; }
     if (act === 'edit') { quick.splice(i, 1); renderQuick(); openLogWith(q.ex, q.entry); }
+  }
+
+  // ---------- PHOTO SUMMARY ----------
+  const PHOTO_ACTIVITIES = [
+    ['p:run', 'Running'], ['p:walk', 'Walking'], ['p:spin', 'Spin / Peloton Bike'],
+    ['p:stationary', 'Stationary bike'], ['p:elliptical', 'Elliptical'], ['p:rower', 'Rower'],
+  ];
+  let photoState = null; // { parsed, previewUrl, busy }
+  function photoPanel() { return $('#photo-panel'); }
+  function setPhotoBusy(busy) {
+    ['#photo-camera-btn', '#photo-upload-btn', '#quick-go'].forEach(s => { const el = $(s); if (el) el.disabled = !!busy; });
+  }
+  function clearPhotoPreview() {
+    if (photoState && photoState.previewUrl) URL.revokeObjectURL(photoState.previewUrl);
+  }
+  function renderPhotoLoading(message, progress) {
+    const box = photoPanel();
+    const first = box.hidden;
+    box.hidden = false; box.className = 'photo-panel loading';
+    if (first && box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const pct = Math.round(clamp01(progress) * 100);
+    box.innerHTML = `<p class="photo-status">${esc(message || 'Reading photo…')}</p>
+      <div class="photo-progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
+      <p class="muted small">This stays on your phone — the picture is not uploaded.</p>`;
+  }
+  function clamp01(n) { n = +n || 0; return n < 0 ? 0 : n > 1 ? 1 : n; }
+  function renderPhotoError(message, raw) {
+    const box = photoPanel(); box.hidden = false; box.className = 'photo-panel error';
+    if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    box.innerHTML = `<p class="photo-status">Couldn’t read that summary</p>
+      <p class="small">${esc(message)}</p>
+      ${photoState && photoState.previewUrl ? `<img class="photo-preview" alt="Selected workout summary" src="${photoState.previewUrl}">` : ''}
+      ${raw ? `<details class="photo-raw"><summary>Text the reader saw</summary><pre>${esc(raw)}</pre></details>` : ''}
+      <div class="photo-actions">
+        <button type="button" class="btn" data-photo="retry-upload">Try another photo</button>
+        <button type="button" class="btn ghost" data-photo="dismiss">Dismiss</button>
+      </div>`;
+  }
+  function metricVal(m, k) { return m && m[k] != null && m[k] !== '' ? m[k] : ''; }
+  function currentPhotoDraft() {
+    if (!photoState || !photoState.parsed) return null;
+    const box = photoPanel();
+    const g = id => { const el = box.querySelector(id); return el ? el.value : ''; };
+    const durationMin = (+g('#ph-h') || 0) * 60 + (+g('#ph-m') || 0) + (+g('#ph-s') || 0) / 60;
+    const dist = parseFloat(g('#ph-dist'));
+    const distUnit = st().distUnit;
+    const distanceMi = dist > 0 ? (distUnit === 'km' ? C.kmToMi(dist) : dist) : null;
+    const metrics = Object.assign({}, photoState.parsed.metrics, {
+      durationMin: durationMin || null,
+      distanceMi,
+      distance: dist > 0 ? dist : null,
+      distanceUnit: distUnit,
+      speedMph: parseFloat(g('#ph-speed')) || null,
+      inclinePct: g('#ph-incline') === '' ? null : parseFloat(g('#ph-incline')),
+      deviceKcal: parseFloat(g('#ph-devkcal')) || null,
+      heartRate: parseFloat(g('#ph-hr')) || null,
+      outputKj: parseFloat(g('#ph-kj')) || null,
+      avgWatts: parseFloat(g('#ph-watts')) || null,
+      cadenceRpm: parseFloat(g('#ph-rpm')) || null,
+    });
+    const parsed = SUM.applyEdits(photoState.parsed, { metrics, source: g('#ph-source') || photoState.parsed.source });
+    const mapped = SUM.mapToWorkout(parsed, { exId: g('#ph-ex') || undefined, durationMin, distanceMi, metrics });
+    return { parsed, mapped, durationMin, distanceMi };
+  }
+  function previewPhotoCalc(mapped) {
+    const ex = C.byId[mapped.exId]; if (!ex) return null;
+    const kg = prof().weightKg || 70;
+    return C.compute(ex, mapped.input, { weightKg: kg, formula: st().formula });
+  }
+  function fillPhotoDuration(min) {
+    const totalS = Math.round((min || 0) * 60);
+    const h = Math.floor(totalS / 3600), m = Math.floor(totalS % 3600 / 60), s = totalS % 60;
+    return { h: h || '', m: m || (h ? 0 : ''), s: s || '' };
+  }
+  function renderPhotoReview() {
+    if (!photoState || !photoState.parsed) return;
+    const p = photoState.parsed, m = p.metrics || {};
+    const mapped = SUM.mapToWorkout(p);
+    const calc = previewPhotoCalc(mapped);
+    const dur = fillPhotoDuration(m.durationMin);
+    const distShown = m.distanceMi > 0 ? (st().distUnit === 'km' ? C.miToKm(m.distanceMi) : m.distanceMi) : '';
+    const acts = PHOTO_ACTIVITIES.slice();
+    if (mapped.exId && !acts.find(a => a[0] === mapped.exId)) {
+      const ex = C.byId[mapped.exId];
+      if (ex) acts.unshift([ex.id, mapped.name || ex.name]);
+    }
+    const box = photoPanel(); box.hidden = false; box.className = 'photo-panel';
+    if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const partial = p.status === 'partial';
+    box.innerHTML = `
+      ${photoState.previewUrl ? `<img class="photo-preview" alt="Selected workout summary" src="${photoState.previewUrl}">` : ''}
+      <div class="photo-source">${esc(p.sourceLabel)} detected</div>
+      <p class="small ${partial ? '' : 'muted'}">${partial ? 'Some numbers were missing. Fill in duration or distance, then add the workout.' : 'Check the numbers — OCR can misread a digit — then add to today’s totals.'}</p>
+      <div class="photo-review">
+        <div class="photo-metrics">
+          <div class="span2"><label for="ph-source">Summary type</label>
+            <select id="ph-source">
+              ${Object.keys(SUM.SOURCE_LABEL).map(k => `<option value="${k}" ${k === p.source ? 'selected' : ''}>${esc(SUM.SOURCE_LABEL[k])}</option>`).join('')}
+            </select></div>
+          <div class="span2"><label for="ph-ex">Log as</label>
+            <select id="ph-ex">${acts.map(a => `<option value="${a[0]}" ${a[0] === mapped.exId ? 'selected' : ''}>${esc(a[1])}</option>`).join('')}</select></div>
+          <div><label for="ph-h">Hours</label><input id="ph-h" type="number" inputmode="numeric" min="0" value="${dur.h}"></div>
+          <div><label for="ph-m">Minutes</label><input id="ph-m" type="number" inputmode="numeric" min="0" value="${dur.m}"></div>
+          <div><label for="ph-s">Seconds</label><input id="ph-s" type="number" inputmode="numeric" min="0" max="59" value="${dur.s}"></div>
+          <div><label for="ph-dist">Distance (${st().distUnit})</label><input id="ph-dist" type="number" inputmode="decimal" step="0.01" min="0" value="${distShown === '' ? '' : (+distShown).toFixed(2)}"></div>
+          <div><label for="ph-speed">Avg speed (mph)</label><input id="ph-speed" type="number" inputmode="decimal" step="0.1" min="0" value="${metricVal(m, 'speedMph')}"></div>
+          <div><label for="ph-incline">Incline %</label><input id="ph-incline" type="number" inputmode="decimal" step="0.1" value="${metricVal(m, 'inclinePct')}"></div>
+          <div><label for="ph-devkcal">Device kcal</label><input id="ph-devkcal" type="number" inputmode="numeric" min="0" value="${metricVal(m, 'deviceKcal')}"></div>
+          <div><label for="ph-hr">Heart rate</label><input id="ph-hr" type="number" inputmode="numeric" min="0" value="${metricVal(m, 'heartRate')}"></div>
+          <div><label for="ph-kj">Output (kJ)</label><input id="ph-kj" type="number" inputmode="decimal" min="0" value="${metricVal(m, 'outputKj')}"></div>
+          <div><label for="ph-watts">Avg watts</label><input id="ph-watts" type="number" inputmode="numeric" min="0" value="${metricVal(m, 'avgWatts')}"></div>
+          <div><label for="ph-rpm">Cadence (rpm)</label><input id="ph-rpm" type="number" inputmode="numeric" min="0" value="${metricVal(m, 'cadenceRpm')}"></div>
+        </div>
+        <div class="photo-kcal"><span>BurnLog estimate</span><b id="ph-kcal">${calc ? fmtKcal(calc.kcal) : '—'}</b></div>
+        <div class="photo-notes" id="ph-notes">${calc ? esc((calc.notes || []).concat(['Uses your profile weight and MET formula. Device calories are saved in the note.']).join(' · ')) : 'Add a duration so BurnLog can estimate calories.'}</div>
+        ${p.warnings && p.warnings.length ? `<div class="photo-notes">${esc(p.warnings.join(' · '))}</div>` : ''}
+        <details class="photo-raw"><summary>Text the reader saw</summary><pre>${esc(p.raw || p.normalized || '')}</pre></details>
+        <div class="photo-actions">
+          <button type="button" class="btn primary" data-photo="add">Add to totals</button>
+          <button type="button" class="btn" data-photo="edit">Edit in Log</button>
+          <button type="button" class="btn ghost" data-photo="dismiss">Discard</button>
+        </div>
+      </div>`;
+  }
+  function refreshPhotoCalc() {
+    const draft = currentPhotoDraft(); if (!draft) return;
+    const calc = previewPhotoCalc(draft.mapped);
+    const kcal = $('#ph-kcal'); if (kcal) kcal.textContent = calc && calc.durationMin > 0 ? fmtKcal(calc.kcal) : '—';
+    const notes = $('#ph-notes');
+    if (notes) notes.textContent = calc && calc.durationMin > 0
+      ? (calc.notes || []).concat(['Uses your profile weight and MET formula. Device calories are saved in the note.']).join(' · ')
+      : 'Add a duration so BurnLog can estimate calories.';
+  }
+  function buildPhotoEntry(mapped) {
+    const ex = C.byId[mapped.exId];
+    const extra = { source: 'photo', text: mapped.sourceLabel, note: mapped.note, name: mapped.name };
+    if (mapped.distanceKm && !(mapped.input.distanceKm > 0)) extra.distanceKm = +mapped.distanceKm.toFixed(4);
+    return buildEntry(ex, mapped.input, selDate, extra);
+  }
+  async function handlePhotoFile(file) {
+    if (!file) return;
+    clearPhotoPreview();
+    photoState = { parsed: null, previewUrl: URL.createObjectURL(file), busy: true };
+    setPhotoBusy(true);
+    renderPhotoLoading('Preparing photo…', 0.02);
+    try {
+      const ocr = await OCR.recognize(file, info => renderPhotoLoading(info.message, info.progress));
+      renderPhotoLoading('Parsing workout…', 0.96);
+      const parsed = SUM.parse(ocr.text || '');
+      photoState.parsed = parsed;
+      photoState.ocr = ocr;
+      if (parsed.status === 'unreadable') {
+        const blurry = ocr.confidence != null && ocr.confidence < 45;
+        renderPhotoError(blurry
+          ? 'The photo looks blurry or too dark. Fill the frame with the summary, avoid glare, and try again — or type the workout instead.'
+          : 'Couldn’t find duration, distance, or other workout numbers. Try a sharper screenshot of the summary screen, or type the workout instead.', parsed.raw || ocr.text);
+      } else {
+        renderPhotoReview();
+      }
+    } catch (err) {
+      renderPhotoError(err && err.message ? err.message : 'Could not read that photo. Try a screenshot or type the workout instead.');
+    } finally {
+      if (photoState) photoState.busy = false;
+      setPhotoBusy(false);
+      $('#photo-camera').value = '';
+      $('#photo-upload').value = '';
+    }
+  }
+  async function onPhotoClick(ev) {
+    const b = ev.target.closest('button'); if (!b) return;
+    const act = b.dataset.photo;
+    if (act === 'dismiss') { clearPhotoPreview(); photoState = null; photoPanel().hidden = true; photoPanel().innerHTML = ''; return; }
+    if (act === 'retry-upload') { $('#photo-upload').click(); return; }
+    if (act === 'add' || act === 'edit') {
+      const draft = currentPhotoDraft(); if (!draft) return;
+      const calc = previewPhotoCalc(draft.mapped);
+      if (!calc || !(calc.durationMin > 0)) return toast('Add a duration or distance first');
+      const entry = buildPhotoEntry(draft.mapped);
+      if (act === 'edit') {
+        const ex = C.byId[draft.mapped.exId];
+        clearPhotoPreview(); photoState = null; photoPanel().hidden = true;
+        openLogWith(ex, entry); return;
+      }
+      await S.addEntry(entry);
+      toast('Added ' + entry.name + ' · ' + fmtKcal(entry.kcal) + ' kcal');
+      clearPhotoPreview(); photoState = null; photoPanel().hidden = true; photoPanel().innerHTML = '';
+      refresh();
+    }
   }
 
   // ---------- LOG ----------
@@ -501,6 +689,28 @@
     $('#quick-examples').innerHTML = EXAMPLES.map(x => `<button type="button" class="ex-chip">${esc(x)}</button>`).join('');
     $('#quick-examples').addEventListener('click', e => { const b = e.target.closest('.ex-chip'); if (b) { $('#quick-input').value = b.textContent; runQuick(b.textContent); } });
     $('#quick-results').addEventListener('click', onQuickClick);
+    $('#photo-camera-btn').onclick = () => $('#photo-camera').click();
+    $('#photo-upload-btn').onclick = () => $('#photo-upload').click();
+    $('#photo-camera').addEventListener('change', e => handlePhotoFile(e.target.files && e.target.files[0]));
+    $('#photo-upload').addEventListener('change', e => handlePhotoFile(e.target.files && e.target.files[0]));
+    $('#photo-panel').addEventListener('click', onPhotoClick);
+    $('#photo-panel').addEventListener('input', refreshPhotoCalc);
+    $('#photo-panel').addEventListener('change', e => {
+      if (e.target && e.target.id === 'ph-source' && photoState && photoState.parsed) {
+        photoState.parsed = SUM.applyEdits(photoState.parsed, { source: e.target.value });
+        const mapped = SUM.mapToWorkout(photoState.parsed);
+        const sel = $('#ph-ex');
+        if (sel && mapped.exId) {
+          if (![...sel.options].some(o => o.value === mapped.exId)) {
+            const opt = document.createElement('option');
+            opt.value = mapped.exId; opt.textContent = mapped.name || mapped.exId;
+            sel.insertBefore(opt, sel.firstChild);
+          }
+          sel.value = mapped.exId;
+        }
+      }
+      refreshPhotoCalc();
+    });
 
     $('#pick-exercise').onclick = () => openPicker(ex => { if (!logState.editingId) { const keepDate = $('#f-date').value; resetLogForm(); if (keepDate) $('#f-date').value = keepDate; } selectExercise(ex); });
     $('#popular-row').addEventListener('click', e => { const b = e.target.closest('[data-ex]'); if (!b) return; if (!logState.editingId) resetLogForm(); selectExercise(C.byId[b.dataset.ex]); });

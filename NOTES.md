@@ -1,22 +1,25 @@
-# BurnLog: first-draft notes (cache tag `?v=fit1`)
+# BurnLog: first-draft notes (cache tag `?v=fit3`)
 
 Workout tracker built for phones first (tested at 390 px on an Android Chrome profile), with a two-column layout on desktop.
 Vanilla HTML/CSS/JS with no build step. Chart.js 4.4.4 UMD is vendored at `vendor/chart.umd.min.js` (MIT, no CDN).
 
 ## Layout
 ```
-index.html               app shell (all assets carry ?v=fit1)
+index.html               app shell (all assets carry ?v=fit3)
 css/app.css              dark, sporty UI
 js/db.js                 GENERATED exercise database (do not hand-edit)
 js/calc.js               exercise index + calorie math + speed→MET lookup
 js/parser.js             rule-based free-text parser
+js/summary.js            treadmill / Peloton / cardio summary parser
+js/ocr.js                client-side Tesseract OCR + photo preprocessing
 js/store.js              storage layer (adapter pattern, localStorage today)
 js/charts.js             aggregation + Chart.js rendering, totals, streaks
 js/sample.js             demo-data generator (Settings → Load sample data)
-js/app.js                UI controller, AI-parser hook
+js/app.js                UI controller, AI-parser hook, photo review
 manifest.webmanifest, icons/   installable on Android ("Add to Home screen")
+vendor/                  Chart.js plus Tesseract.js OCR assets (no API keys)
 data/                    source PDF, pdftotext output, parsed JSON (source copy only)
-tools/                   parse_compendium.py, build_db.py, parser_test.js (node), verify.py (headless Chromium)
+tools/                   summary_test.js (node), plus original DB builders
 screenshots/             verification screenshots
 ```
 To rebuild the DB: `python3 tools/parse_compendium.py && python3 tools/build_db.py`.
@@ -73,6 +76,14 @@ Rule-based. The steps are:
 
 **AI hook:** `BurnLog.registerParser(async (text, ctx) => ({ items: [...] }) | null, 'label')`. Registered parsers run before the rule-based one.
 Returning null falls back to the rules. Items use the same shape as `BLParser.parse()`. Settings shows which parser is in use.
+
+## Photo summaries (`js/ocr.js`, `js/summary.js`)
+Quick add also accepts a camera shot or uploaded screenshot of a treadmill console or Peloton Bike/Tread summary.
+OCR runs in the browser with vendored Tesseract.js 7 (English). Dark screens are inverted and contrast-stretched before reading.
+The parser detects Peloton Bike vs Peloton Tread vs a standard treadmill, extracts duration, distance, calories, speed/pace, incline, output, cadence, and heart rate,
+then shows an editable review. Confirming writes a normal BurnLog entry (`source: 'photo'`) so calories, minutes, and distance land in the existing totals.
+Tread runs/walks keep distance so run charts update. Peloton Bike uses duration and, when average watts are present, the matching stationary-bike Compendium MET.
+If the photo is blurry or unreadable, the UI asks for a sharper shot or typed entry.
 
 ## Storage (`js/store.js`)
 - Keys: `burnlog.v1.meta | profile | settings | entries`. Every read and write goes through an async adapter (`read / write / remove / keys`).
