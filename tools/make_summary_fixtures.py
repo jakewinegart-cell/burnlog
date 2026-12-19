@@ -61,6 +61,35 @@ card(OUT / 'peloton_tread_summary.png', '#111111', '#ffffff', '#ff2d2d', 'Peloto
     ('ELEVATION', '48 ft'),
 ], '20 min Run')
 
+def white_card(path, title, rows, subtitle=None):
+    card(path, '#ffffff', '#111111', '#111111', title, rows, subtitle)
+
+white_card(OUT / 'white_treadmill_summary.png', 'WORKOUT SUMMARY', [
+    ('TIME', '32:15'),
+    ('DISTANCE', '3.42 MI'),
+    ('CALORIES', '387'),
+    ('AVG SPEED', '6.4 MPH'),
+    ('INCLINE', '1.5%'),
+], 'Treadmill')
+
+white_card(OUT / 'white_peloton_bike_summary.png', 'Peloton', [
+    ('DURATION', '30:00'),
+    ('TOTAL OUTPUT', '312 kJ'),
+    ('DISTANCE', '8.21 mi'),
+    ('CALORIES', '425'),
+    ('AVG OUTPUT', '173 watts'),
+    ('AVG CADENCE', '82 rpm'),
+], '30 min Pop Ride')
+
+# Minimal clean summary: big bold black text, no extra chrome
+im = Image.new('RGB', (1080, 1440), 'white')
+d = ImageDraw.Draw(im)
+d.text((80, 120), '32:15', fill='black', font=font(84, True))
+d.text((80, 320), '3.42 miles', fill='black', font=font(84, True))
+d.text((80, 520), '387 calories', fill='black', font=font(84, True))
+im.save(OUT / 'white_minimal_summary.png')
+print('wrote', OUT / 'white_minimal_summary.png')
+
 # Unreadable: noise / near-blank
 noise = Image.new('RGB', (640, 480), '#222')
 nd = ImageDraw.Draw(noise)

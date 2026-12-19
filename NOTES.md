@@ -1,11 +1,11 @@
-# BurnLog: first-draft notes (cache tag `?v=fit3`)
+# BurnLog: first-draft notes (cache tag `?v=fit4`)
 
 Workout tracker built for phones first (tested at 390 px on an Android Chrome profile), with a two-column layout on desktop.
 Vanilla HTML/CSS/JS with no build step. Chart.js 4.4.4 UMD is vendored at `vendor/chart.umd.min.js` (MIT, no CDN).
 
 ## Layout
 ```
-index.html               app shell (all assets carry ?v=fit3)
+index.html               app shell (all assets carry ?v=fit4)
 css/app.css              dark, sporty UI
 js/db.js                 GENERATED exercise database (do not hand-edit)
 js/calc.js               exercise index + calorie math + speed→MET lookup
@@ -84,6 +84,7 @@ The parser detects Peloton Bike vs Peloton Tread vs a standard treadmill, extrac
 then shows an editable review. Confirming writes a normal BurnLog entry (`source: 'photo'`) so calories, minutes, and distance land in the existing totals.
 Tread runs/walks keep distance so run charts update. Peloton Bike uses duration and, when average watts are present, the matching stationary-bike Compendium MET.
 If the photo is blurry or unreadable, the UI asks for a sharper shot or typed entry.
+Phone photos are downscaled instead of rejected for file size. If OCR returns text but labels are missing, the raw text stays on screen and the review form still opens.
 
 ## Storage (`js/store.js`)
 - Keys: `burnlog.v1.meta | profile | settings | entries`. Every read and write goes through an async adapter (`read / write / remove / keys`).

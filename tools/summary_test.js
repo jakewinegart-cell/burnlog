@@ -142,6 +142,29 @@ assert(SUM.parse(stackedPeloton).source === 'peloton_bike', 'stacked Peloton Bik
 assert(SUM.parse(ocrNoise).source === 'peloton_bike', 'OCR-noisy Peloton Bike still detected');
 assert(SUM.parse('30 min Pop Ride\n30:00\n312 kJ\n8.21 mi\n425\n173 watts\n82 rpm\n42%').source === 'peloton_bike', 'Peloton Bike inferred from kJ + watts when title is missed');
 assert(SUM.parse('30 min Pop Ride\n30:00\n312 kJ\n8.21 mi\n425\n173 watts\n82 rpm\n42%').metrics.deviceKcal === 425, 'lone calorie number recovered when label is missed');
+
+// white-background / minimal clean summaries
+{
+  const p = SUM.parse('WORKOUT SUMMARY\nTIME 32:15\nDISTANCE 3.42 MI\nCALORIES 387\nAVG SPEED 6.4 MPH\nINCLINE 1.5%');
+  assert(p.ok && p.source === 'treadmill', 'clean labeled white treadmill summary parses');
+  almost(p.metrics.durationMin, 32.25, 0.02, 'clean white duration');
+}
+{
+  const p = SUM.parse('32:15\n3.42 miles\n387 calories');
+  assert(p.status !== 'unreadable', 'minimal unlabeled white summary is not thrown away');
+  almost(p.metrics.durationMin, 32.25, 0.02, 'bare 32:15 clock used as duration');
+  almost(p.metrics.distanceMi, 3.42, 0.01, 'minimal distance');
+  assert(p.metrics.deviceKcal === 387, 'minimal calories');
+  assert(p.ok, 'minimal white summary has enough to log');
+}
+{
+  const p = SUM.parse('Peloton\n30 min Pop Ride\nDURATION\n30:00\nTOTAL OUTPUT\n312 kJ\nDISTANCE\n8.21 mi\nCALORIES\n425\nAVG OUTPUT\n173 watts\nAVG CADENCE\n82 rpm');
+  assert(p.source === 'peloton_bike' && p.ok, 'light-mode Peloton Bike layout parses');
+}
+{
+  const p = SUM.parse('AVG PACE 9:22\nDISTANCE 3.42 MI');
+  assert(p.metrics.durationMin == null || p.metrics.durationMin > 20, 'pace clock is not treated as a short workout duration');
+}
 assert(SUM.parse(elliptical).source === 'elliptical', 'elliptical fallback source');
 assert(SUM.parse(metricTread).source === 'treadmill', 'metric treadmill detected');
 assert(SUM.parse(treadmill).source !== SUM.parse(pelotonBike).source, 'treadmill and Peloton Bike differ');

@@ -215,15 +215,16 @@
       <p class="muted small">This stays on your phone — the picture is not uploaded.</p>`;
   }
   function clamp01(n) { n = +n || 0; return n < 0 ? 0 : n > 1 ? 1 : n; }
-  function renderPhotoError(message, raw) {
+  function renderPhotoError(message, raw, title) {
     const box = photoPanel(); box.hidden = false; box.className = 'photo-panel error';
     if (box.scrollIntoView) box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    box.innerHTML = `<p class="photo-status">Couldn’t read that summary</p>
+    box.innerHTML = `<p class="photo-status">${esc(title || 'Couldn’t read that summary')}</p>
       <p class="small">${esc(message)}</p>
       ${photoState && photoState.previewUrl ? `<img class="photo-preview" alt="Selected workout summary" src="${photoState.previewUrl}">` : ''}
-      ${raw ? `<details class="photo-raw"><summary>Text the reader saw</summary><pre>${esc(raw)}</pre></details>` : ''}
+      ${raw ? `<div class="photo-raw"><p class="small muted">Text the reader saw</p><pre>${esc(raw)}</pre></div>` : ''}
       <div class="photo-actions">
         <button type="button" class="btn" data-photo="retry-upload">Try another photo</button>
+        <button type="button" class="btn ghost" data-photo="manual">Enter numbers myself</button>
         <button type="button" class="btn ghost" data-photo="dismiss">Dismiss</button>
       </div>`;
   }
@@ -305,7 +306,7 @@
         <div class="photo-kcal"><span>BurnLog estimate</span><b id="ph-kcal">${calc ? fmtKcal(calc.kcal) : '—'}</b></div>
         <div class="photo-notes" id="ph-notes">${calc ? esc((calc.notes || []).concat(['Uses your profile weight and MET formula. Device calories are saved in the note.']).join(' · ')) : 'Add a duration so BurnLog can estimate calories.'}</div>
         ${p.warnings && p.warnings.length ? `<div class="photo-notes">${esc(p.warnings.join(' · '))}</div>` : ''}
-        <details class="photo-raw"><summary>Text the reader saw</summary><pre>${esc(p.raw || p.normalized || '')}</pre></details>
+        <div class="photo-raw"><p class="small muted">Text the reader saw</p><pre>${esc(p.raw || p.normalized || '')}</pre></div>
         <div class="photo-actions">
           <button type="button" class="btn primary" data-photo="add">Add to totals</button>
           <button type="button" class="btn" data-photo="edit">Edit in Log</button>
@@ -340,16 +341,23 @@
       const parsed = SUM.parse(ocr.text || '');
       photoState.parsed = parsed;
       photoState.ocr = ocr;
-      if (parsed.status === 'unreadable') {
+      const raw = (ocr.text || parsed.raw || '').trim();
+      if (parsed.status === 'unreadable' && raw.replace(/[^a-z0-9]/gi, '').length >= 4) {
+        parsed.status = 'partial';
+        parsed.ok = false;
+        parsed.warnings = (parsed.warnings || []).concat(['Could not match every number automatically. Check the text below and fill in anything missing.']);
+        photoState.parsed = parsed;
+        renderPhotoReview();
+      } else if (parsed.status === 'unreadable') {
         const blurry = ocr.confidence != null && ocr.confidence < 45;
         renderPhotoError(blurry
           ? 'The photo looks blurry or too dark. Fill the frame with the summary, avoid glare, and try again — or type the workout instead.'
-          : 'Couldn’t find duration, distance, or other workout numbers. Try a sharper screenshot of the summary screen, or type the workout instead.', parsed.raw || ocr.text);
+          : 'The reader did not find usable text in this photo. Try a screenshot of the summary, or enter the numbers yourself.', raw, 'No summary text found');
       } else {
         renderPhotoReview();
       }
     } catch (err) {
-      renderPhotoError(err && err.message ? err.message : 'Could not read that photo. Try a screenshot or type the workout instead.');
+      renderPhotoError(err && err.message ? err.message : 'Could not read that photo. Try a screenshot or type the workout instead.', '', 'Photo reader failed');
     } finally {
       if (photoState) photoState.busy = false;
       setPhotoBusy(false);
@@ -362,6 +370,17 @@
     const act = b.dataset.photo;
     if (act === 'dismiss') { clearPhotoPreview(); photoState = null; photoPanel().hidden = true; photoPanel().innerHTML = ''; return; }
     if (act === 'retry-upload') { $('#photo-upload').click(); return; }
+    if (act === 'manual') {
+      photoState = photoState || {};
+      photoState.parsed = SUM.parse('Treadmill workout');
+      photoState.parsed.status = 'partial';
+      photoState.parsed.ok = false;
+      photoState.parsed.source = 'treadmill';
+      photoState.parsed.sourceLabel = 'Treadmill';
+      photoState.parsed.warnings = ['Enter the numbers from the photo.'];
+      renderPhotoReview();
+      return;
+    }
     if (act === 'add' || act === 'edit') {
       const draft = currentPhotoDraft(); if (!draft) return;
       const calc = previewPhotoCalc(draft.mapped);

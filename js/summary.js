@@ -153,10 +153,23 @@
     if (mins) return { durationMin: +mins[1], raw: mins[0] };
     const lead = norm.flat.match(/\b(\d{1,3})\s*(?:min|mins|minutes)\b/i);
     if (lead && +lead[1] > 0 && +lead[1] <= 300) return { durationMin: +lead[1], raw: lead[0], inferred: true };
-    const anyClock = norm.flat.match(/\b(\d{1,2}:\d{2}:\d{2})\b/);
-    if (anyClock) {
-      const min = parseClock(anyClock[1]);
-      if (min != null && min >= 1) return { durationMin: min, raw: anyClock[1], inferred: true };
+    const anyHms = norm.flat.match(/\b(\d{1,2}:\d{2}:\d{2})\b/);
+    if (anyHms) {
+      const min = parseClock(anyHms[1]);
+      if (min != null && min >= 1) return { durationMin: min, raw: anyHms[1], inferred: true };
+    }
+    // Clean white-background summaries often list a bare clock with no TIME label.
+    const clocks = [];
+    const re = /\b(\d{1,3}:\d{2})\b/g; let cm;
+    while ((cm = re.exec(norm.flat))) {
+      const around = norm.flat.slice(Math.max(0, cm.index - 16), cm.index + cm[0].length + 12).toLowerCase();
+      if (/\bpace\b|\/\s*mi|\/\s*km|\/500/.test(around)) continue;
+      const min = parseClock(cm[1]);
+      if (min != null && min >= 3 && min < 12 * 60) clocks.push({ durationMin: min, raw: cm[1], inferred: true });
+    }
+    if (clocks.length) {
+      clocks.sort((a, b) => b.durationMin - a.durationMin);
+      return clocks[0];
     }
     return null;
   }
